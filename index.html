@@ -7,9 +7,9 @@
 html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;touch-action:none}
 body{background:linear-gradient(180deg,#fff7e8,#ffe3ef 55%,#f7c8dd)}
 #app{position:fixed;inset:0}canvas{display:block}
-#title{position:fixed;top:10px;left:0;right:0;text-align:center;color:#7a3b5e;font-weight:700;font-size:17px;pointer-events:none;text-shadow:0 1px 0 #fff9;z-index:3}
+#title{position:fixed;top:8px;left:8px;color:#7a3b5e;font-weight:700;font-size:12px;pointer-events:none;background:rgba(255,255,255,.65);padding:4px 10px;border-radius:999px;z-index:3}
 #loading{position:fixed;top:44%;left:0;right:0;text-align:center;color:#7a3b5e;font-size:15px;z-index:3;pointer-events:none}
-#panel{position:fixed;left:0;right:0;bottom:0;max-height:44%;overflow-y:auto;background:rgba(255,255,255,.88);backdrop-filter:blur(8px);border-radius:18px 18px 0 0;padding:8px 10px 16px;z-index:4;box-shadow:0 -4px 24px rgba(150,60,110,.25)}
+#panel{position:fixed;left:0;right:0;bottom:0;max-height:46%;overflow-y:auto;transition:max-height .25s ease;background:rgba(255,255,255,.88);backdrop-filter:blur(8px);border-radius:18px 18px 0 0;padding:8px 10px 16px;z-index:4;box-shadow:0 -4px 24px rgba(150,60,110,.25)}
 #panel h3{margin:10px 2px 5px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#a04a78}
 .row{display:flex;flex-wrap:wrap;gap:6px}
 button{border:1.5px solid #eda9c8;background:#fff;color:#7a3b5e;border-radius:999px;padding:7px 12px;font-size:13.5px;font-weight:600;cursor:pointer}
@@ -20,6 +20,9 @@ button:active{transform:scale(.96)}
 input[type=range]{width:150px;accent-color:#ff5c9e}
 .heart{position:fixed;pointer-events:none;color:#ff5c9e;animation:float 1.4s ease-out forwards;z-index:5}
 @keyframes float{to{transform:translateY(-110px) scale(1.5) rotate(14deg);opacity:0}}
+#panel.closed{max-height:54px;overflow:hidden}
+#panelBar{position:sticky;top:-8px;display:flex;gap:6px;align-items:center;background:rgba(255,255,255,.92);padding:6px 0 8px;z-index:2}
+#panelBar .grow{flex:1}
 </style>
 <script type="importmap">{"imports":{
 "three":"./vendor/three/build/three.module.js",
@@ -45,12 +48,12 @@ renderer.setSize(innerWidth,innerHeight);
 app.appendChild(renderer.domElement);
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(30,innerWidth/innerHeight,0.1,30);
-scene.add(new THREE.AmbientLight(0xffffff,1.2));
-const key=new THREE.DirectionalLight(0xfff2f7,1.6); key.position.set(1.2,2.2,2.5); scene.add(key);
-const fill=new THREE.DirectionalLight(0xdfeaff,0.55); fill.position.set(-1.5,1.4,1.5); scene.add(fill);
+scene.add(new THREE.AmbientLight(0xffffff,0.55));
+const key=new THREE.DirectionalLight(0xfff2f7,0.85); key.position.set(1.2,2.2,2.5); scene.add(key);
+const fill=new THREE.DirectionalLight(0xdfeaff,0.30); fill.position.set(-1.5,1.4,1.5); scene.add(fill);
 
 // camera orbit state
-const cam={az:0,el:0.06,dist:2.3,ty:1.02,tAz:0,tEl:0.06,tDist:2.3,tTy:1.02,auto:false};
+const cam={az:0,el:0.03,dist:3.25,ty:0.80,tAz:0,tEl:0.03,tDist:3.25,tTy:0.80,auto:false};
 function applyCam(){
   cam.az+=(cam.tAz-cam.az)*0.12; cam.el+=(cam.tEl-cam.el)*0.12;
   cam.dist+=(cam.tDist-cam.dist)*0.12; cam.ty+=(cam.tTy-cam.ty)*0.12;
@@ -59,13 +62,13 @@ function applyCam(){
   camera.lookAt(0,cam.ty,0);
 }
 
-let vrm=null,bones={},waistBand=null,bandCanvas,bandCtx,bandTex;
+let vrm=null,bones={},waistBand=null,bandCanvas,bandCtx,bandTex,innerSkirtMat=null,swimTop=null;
 let jacketMesh=null,sleevesMesh=null;
 const pieceNodes={skirt:[],shoes:[],hairClips:[],hairStreaks:[],hairHorns:[]};
 const mats={hair:[],skin:[],iris:[],tops:[],bottoms:[],shoes:[],accessory:[]};
 const origCanvas=new Map();
 const state={ready:false,blink:0,aa:0,ee:0,ih:0,oh:0,ou:0,happy:0,lean:0,phoneme:'-',
-  jacket:true,sleeves:true,skirt:true,shoes:true,hairClips:true,hairStreaks:true,hairHorns:false,blinkOn:true,expression:'neutral',pose:'relax',hair:'golden',eyes:'blue',outfit:'pink',bg:'pink'};
+  jacket:true,sleeves:true,skirt:true,shoes:true,hairClips:true,hairStreaks:false,hairHorns:false,blinkOn:true,expression:'neutral',pose:'relax',hair:'golden',eyes:'blue',outfit:'pink',bg:'pink'};
 window.__state=state;
 
 // ---------- texture recolor helpers ----------
@@ -101,8 +104,8 @@ const tintCloth=(hue,tr,tg,tb,k)=>(r,g,b)=>{const[h,s,v]=rgb2hsv(r,g,b);
   const lum=v; return[o[0]+(tr*lum-o[0])*k,o[1]+(tg*lum-o[1])*k,o[2]+(tb*lum-o[2])*k];};
 
 // ---------- choices ----------
-const HAIR={golden:[45,1.0,1.45],pink:[335,0.95,1.25],purple:[268,0.9,1.15],brown:[26,0.95,0.95],
-  black:[260,0.25,0.42],silver:[220,0.10,1.75],blue:[212,0.95,1.2],red:[4,1.0,1.15]};
+const HAIR={golden:[43,1.12,1.12],pink:[335,0.95,1.25],purple:[268,0.9,1.15],brown:[26,0.95,0.95],
+  black:[260,0.25,0.42],silver:[220,0.10,1.45],blue:[212,0.95,1.2],red:[4,1.0,1.15]};
 const EYES={blue:212,green:140,purple:275,red:355,brown:24,gold:42,pink:330};
 const OUTFITS={pink:[335,255,150,190],red:[352,235,60,80],blue:[212,90,150,255],
   purple:[268,165,105,245],mint:[155,110,230,190],gold:[45,250,200,90],black:[260,55,50,70]};
@@ -115,7 +118,7 @@ const BGS={pink:'linear-gradient(180deg,#fff7e8,#ffe3ef 55%,#f7c8dd)',
 function applyHair(name){state.hair=name;const[h,s,v]=HAIR[name];
   mats.hair.forEach(m=>transform(m,setHue(h,s,v,0.04)));}
 function applyEyes(name){state.eyes=name;
-  mats.iris.forEach(m=>transform(m,setHue(EYES[name],1.05,1.1)));}
+  mats.iris.forEach(m=>transform(m,setHue(EYES[name],1.35,0.92,0.03)));}
 function applySkin(k){mats.skin.forEach(m=>transform(m,lightenSkin(k)));}
 function drawBand(hueRgb){if(!bandCtx)return;const[r,g,b]=hueRgb;
   bandCtx.fillStyle='#232946';bandCtx.fillRect(0,0,64,128);
@@ -126,6 +129,32 @@ function applyOutfit(name){state.outfit=name;const[h,r,g,b]=OUTFITS[name];
   [...mats.tops,...mats.bottoms].forEach(m=>transform(m,tintCloth(h,r,g,b,0.18)));
   mats.shoes.forEach(m=>transform(m,tintCloth(h,r,g,b,0.14)));
   drawBand([r,g,b]);}
+// outfit presets: [jacket,sleeves,skirt,shoes,bows, topColor, skirtColor, shoeColor, bandRGB, innerSkirtHex, swimTop]
+const PRESETS={
+ princess:{label:'👑 Princess',p:[0,0,1,1,0],top:[335,255,170,205],bot:[335,255,150,190],shoe:[335,255,150,190],band:[255,150,190],inner:0xff9ec7},
+ reddress:{label:'❤️ Red dress',p:[0,0,1,1,0],top:[352,235,60,80],bot:[352,220,45,65],shoe:[352,200,40,55],band:[235,60,80],inner:0xc22a40},
+ bluedress:{label:'💙 Blue dress',p:[0,0,1,1,0],top:[212,90,150,255],bot:[212,70,130,240],shoe:[212,70,130,240],band:[90,150,255],inner:0x3a6fd8},
+ party:{label:'🖤 Black party',p:[0,0,1,1,0],top:[260,60,55,75],bot:[260,45,42,60],shoe:[260,40,38,52],band:[255,200,90],inner:0x2c2833},
+ angel:{label:'🤍 White angel',p:[0,0,1,1,0],top:[45,252,248,240],bot:[45,250,244,232],shoe:[45,245,238,225],band:[250,200,90],inner:0xf5efe2},
+ school:{label:'🎒 School',p:[1,1,1,1,0],top:[225,45,60,120],bot:[225,40,55,110],shoe:[260,50,45,60],band:[235,60,80],inner:0x2b3a6b},
+ casual:{label:'🌿 Casual',p:[0,0,1,1,0],top:[155,110,230,190],bot:[212,80,120,210],shoe:[0,245,245,245],band:[110,230,190],inner:0x4a74b8},
+ winter:{label:'🧥 Winter coat',p:[1,1,1,1,0],top:[20,150,95,70],bot:[20,130,80,58],shoe:[20,110,70,48],band:[235,220,200],inner:0x6b4a35},
+ summer:{label:'☀️ Summer',p:[0,0,1,1,0],top:[45,255,215,110],bot:[18,255,160,90],shoe:[45,255,215,110],band:[255,160,90],inner:0xff9a5c},
+ maid:{label:'☕ Maid cafe',p:[0,0,1,1,0],top:[260,55,50,70],bot:[260,45,42,60],shoe:[260,40,38,52],band:[255,255,255],inner:0x2c2833},
+ idol:{label:'🎤 Idol stage',p:[0,0,1,1,0],top:[285,200,110,255],bot:[320,255,110,190],shoe:[285,190,100,245],band:[255,215,90],inner:0xd84fa8},
+ royal:{label:'✨ Royal gold',p:[1,1,1,1,0],top:[45,250,200,90],bot:[45,240,185,70],shoe:[45,230,175,60],band:[180,40,60],inner:0xc9962e},
+ swim:{label:'🏖 Swim (modest)',p:[0,0,0,0,0],top:[335,255,150,190],bot:[195,60,190,235],shoe:[195,60,190,235],band:[255,92,158],inner:0x2ea8d8,swim:1},
+};
+function applyPreset(name){const o=PRESETS[name];if(!o)return;state.preset=name;
+  const keys=['jacket','sleeves','skirt','shoes','hairHorns'];
+  keys.forEach((k,i)=>{setPiece(k,!!o.p[i]);syncPieceBtn(k);});
+  mats.tops.forEach(m=>transform(m,tintCloth(o.top[0],o.top[1],o.top[2],o.top[3],0.30)));
+  mats.bottoms.forEach(m=>transform(m,tintCloth(o.bot[0],o.bot[1],o.bot[2],o.bot[3],0.30)));
+  mats.shoes.forEach(m=>transform(m,tintCloth(o.shoe[0],o.shoe[1],o.shoe[2],o.shoe[3],0.22)));
+  drawBand(o.band);
+  if(innerSkirtMat)innerSkirtMat.color.setHex(o.inner);
+  if(swimTop)swimTop.visible=!!o.swim;
+}
 
 // ---------- talk ----------
 const line=[['ih',.14],['ee',.16],['oh',.20],['-',.12],['ee',.14],['oh',.22],['-',.18],
@@ -182,7 +211,7 @@ loader.load(modelUrls[i],gltf=>{
       if(/Bottoms/.test(mn))pieceNodes.skirt.push(o);
       else if(/Shoes/.test(mn))pieceNodes.shoes.push(o);
       else if(/HAIR_04/.test(mn))pieceNodes.hairClips.push(o);
-      else if(/HAIR_05/.test(mn))pieceNodes.hairStreaks.push(o);
+      else if(/HAIR_05/.test(mn)){pieceNodes.hairStreaks.push(o);o.visible=false;}
       else if(/HAIR_06/.test(mn)){pieceNodes.hairHorns.push(o);o.visible=false;}} // bows/horns off by default
     const ms=Array.isArray(o.material)?o.material:(o.material?[o.material]:[]);
     for(const m of ms){if(seen.has(m))continue;seen.add(m);const n=m.name||'';
@@ -249,11 +278,15 @@ loader.load(modelUrls[i],gltf=>{
   const innerSkirt=new THREE.Mesh(new THREE.CylinderGeometry(0.122,0.140,0.23,48,1,true),
     new THREE.MeshStandardMaterial({color:0x2b3355,roughness:0.7,side:THREE.DoubleSide}));
   innerSkirt.scale.set(0.92,1,0.72);innerSkirt.position.set(0,0.865,0.005);
-  innerSkirt.name='InnerSkirtAlwaysOn';waistBand.add(innerSkirt);
+  innerSkirt.name='InnerSkirtAlwaysOn';innerSkirtMat=innerSkirt.material;waistBand.add(innerSkirt);
+  swimTop=new THREE.Mesh(new THREE.CylinderGeometry(0.108,0.104,0.10,48,1,true),
+    new THREE.MeshStandardMaterial({color:0xff5c9e,roughness:0.6,side:THREE.DoubleSide}));
+  swimTop.scale.set(0.92,1,0.72);swimTop.position.set(0,1.225,0.012);swimTop.visible=false;
+  waistBand.add(swimTop);
   scene.add(waistBand);
 
   // Rio's look: fair skin, long golden hair, blue eyes
-  applySkin(0.5);applyHair('golden');applyEyes('blue');applyOutfit('pink');
+  applySkin(0.26);applyHair('golden');applyEyes('blue');applyOutfit('pink');
   document.getElementById('loading').style.display='none';
   state.ready=true;window.__ready=true;window.__vrm=vrm;
   talkUntil=simT+lineDur; // greet on load (voice needs tap on phones)
@@ -282,6 +315,17 @@ function swatches(row,items,fn,initial){const bs={};
     row.appendChild(b);bs[k]=b;}
   return bs;}
 
+panel.classList.add('closed');
+const bar=document.createElement('div');bar.id='panelBar';panel.appendChild(bar);
+const barTalk=document.createElement('button');barTalk.textContent='🗣 Talk';
+barTalk.onclick=()=>talk();bar.appendChild(barTalk);
+const barHeart=document.createElement('button');barHeart.textContent='♥';
+barHeart.onclick=()=>hearts(innerWidth/2,innerHeight*0.35,14);bar.appendChild(barHeart);
+const barToggle=document.createElement('button');barToggle.className='grow on';
+barToggle.textContent='👗 Clothes & Controls ▲';
+barToggle.onclick=()=>{const closed=panel.classList.toggle('closed');
+  barToggle.textContent=closed?'👗 Clothes & Controls ▲':'👗 Clothes & Controls ▼';};
+bar.appendChild(barToggle);
 let r=section('💗 Talk & Pose');
 btn(r,'🗣 Talk',()=>talk());
 group(r,[['relax','🧍 Relax'],['wave','👋 Wave'],['up','🙌 Arms up'],['cute','🥰 Cute']],
@@ -294,15 +338,20 @@ group(r,[['neutral','😐 Neutral'],['happy','😊 Happy'],['sad','😢 Sad'],
 const blinkBtn=btn(r,'👁 Blink: On',b=>{state.blinkOn=!state.blinkOn;
   b.textContent='👁 Blink: '+(state.blinkOn?'On':'Off');b.classList.toggle('on',state.blinkOn);},true);
 
+r=section('👚 Outfits — many clothes');
+group(r,Object.entries(PRESETS).map(([k,o])=>[k,o.label]),k=>applyPreset(k),'');
 r=section('👗 Outfit / Dress colour');
 swatches(r,[['pink','#ff8fbe'],['red','#e83a50'],['blue','#5a96ff'],['purple','#a569f5'],
   ['mint','#6ee6be'],['gold','#fac85a'],['black','#37323c']],k=>applyOutfit(k),'pink');
 r=section('👗 Remove / add clothes');
+const pieceBtns={};
+function syncPieceBtn(key){const e=pieceBtns[key];if(!e)return;
+  e.b.textContent=e.label+': '+(state[key]?'On':'Off');
+  e.b.classList.toggle('on',state[key]);}
 function pieceBtn(label,key,apply){
   const b=btn(r,label+': '+(state[key]?'On':'Off'),bb=>{
-    state[key]=!state[key];apply(state[key]);
-    bb.textContent=label+': '+(state[key]?'On':'Off');
-    bb.classList.toggle('on',state[key]);},state[key]);
+    state[key]=!state[key];apply(state[key]);syncPieceBtn(key);},state[key]);
+  pieceBtns[key]={b,label};
   return b;}
 const setPiece=(key,on)=>{state[key]=on;
   if(key==='jacket'&&jacketMesh)jacketMesh.visible=on;
@@ -328,20 +377,23 @@ swatches(r,[['blue','#3a8fe8'],['green','#35b26f'],['purple','#9a5ae8'],['red','
   ['brown','#7a4a2b'],['gold','#e8a83a'],['pink','#ff7ab0']],k=>applyEyes(k),'blue');
 r=section('🤍 Skin');
 group(r,[['fair','Fair'],['natural','Natural'],['tan','Tan']],
-  k=>applySkin({fair:0.5,natural:0.22,tan:0}[k]),'fair');
+  k=>applySkin({fair:0.26,natural:0.10,tan:0}[k]),'fair');
 
 r=section('📷 Camera angle');
 group(r,[['front','Front'],['left','Left'],['right','Right'],['back','Back'],
   ['close','Close'],['full','Full body']],k=>{
-  if(k==='front'){cam.tAz=0;cam.tDist=2.3;cam.tTy=1.02;}
+  if(k==='front'){cam.tAz=0;cam.tDist=2.55;cam.tTy=0.92;}
   if(k==='left')cam.tAz=-Math.PI/2;
   if(k==='right')cam.tAz=Math.PI/2;
   if(k==='back')cam.tAz=Math.PI;
   if(k==='close'){cam.tAz=0;cam.tDist=1.05;cam.tTy=1.32;}
-  if(k==='full'){cam.tAz=0;cam.tDist=3.4;cam.tTy=0.85;}
-},'front');
-const zoom=document.createElement('input');zoom.type='range';zoom.min=0.7;zoom.max=4.2;zoom.step=0.05;zoom.value=2.3;
-zoom.oninput=()=>cam.tDist=parseFloat(zoom.value);r.appendChild(zoom);
+  if(k==='full'){cam.tAz=0;cam.tDist=3.25;cam.tTy=0.80;}
+},'full');
+const zoomLabel=document.createElement('span');zoomLabel.textContent='Zoom';r.appendChild(zoomLabel);
+const zoom=document.createElement('input');zoom.type='range';zoom.min=0.7;zoom.max=4.2;zoom.step=0.05;
+zoom.value=4.9-cam.tDist;
+zoom.oninput=()=>cam.tDist=4.9-parseFloat(zoom.value);r.appendChild(zoom);
+window.__zoom=zoom;
 const autoBtn=btn(r,'🔄 Auto-rotate: Off',b=>{cam.auto=!cam.auto;
   b.textContent='🔄 Auto-rotate: '+(cam.auto?'On':'Off');b.classList.toggle('on',cam.auto);});
 
@@ -350,7 +402,7 @@ group(r,[['pink','Pink'],['sky','Sky'],['sunset','Sunset'],['night','Night'],['w
   k=>{state.bg=k;document.body.style.background=BGS[k];},'pink');
 btn(r,'↺ Reset all',()=>location.reload());
 
-window.__controls={talk,applyHair,applyEyes,applyOutfit,
+window.__controls={talk,applyHair,applyEyes,applyOutfit,applyPreset,
   jacket:on=>setPiece('jacket',on),
   sleeves:on=>setPiece('sleeves',on),
   skirt:on=>setPiece('skirt',on),
@@ -371,6 +423,7 @@ function frame(dt){
   simT+=dt;const t=simT;
   if(cam.auto)cam.tAz+=dt*0.5;
   applyCam();
+  if(window.__zoom&&document.activeElement!==window.__zoom)window.__zoom.value=4.9-cam.tDist;
   if(vrm){
     const em=vrm.expressionManager;
     if(state.blinkOn&&t>nextBlink){blinkT=0;nextBlink=t+2.4+Math.random()*1.4;}
@@ -379,10 +432,10 @@ function frame(dt){
     const talking=t<talkUntil;
     const[ph,amp]=talking?phonemeAt(t-(talkUntil-lineDur)):['-',0];
     const vals={aa:0,ee:0,ih:0,oh:0,ou:0};
-    if(ph!=='-')vals[ph]=0.25+0.75*amp;
+    if(ph!=='-')vals[ph]=(ph==='aa'?0.42:0.34)*(0.35+0.65*amp);
     happyBurst=Math.max(0,happyBurst-dt*0.7);
     for(const k in exprW){
-      const target=(state.expression===k?0.85:0)+(k==='happy'?0.12+happyBurst*0.65:0);
+      const target=(state.expression===k?0.85:0)+(k==='happy'?0.05+happyBurst*0.6:0);
       exprW[k]+=(Math.min(1,target)-exprW[k])*Math.min(1,dt*8);
       try{em.setValue(k,exprW[k]);}catch(e){}
     }
